@@ -1,6 +1,7 @@
-from flask import Blueprint, g
+from flask import Blueprint, g, request
 
-from boxoffice.api import store
+from boxoffice import tickets
+from boxoffice.api import now, store
 from boxoffice.auth import require_customer
 from boxoffice.models import TICKET_PAGE_URL, Ticket
 
@@ -22,3 +23,18 @@ def ticket_json(ticket: Ticket) -> dict:
 @require_customer
 def my_tickets():
     return {"tickets": [ticket_json(t) for t in store().tickets_held_by(g.principal.email)]}
+
+
+@bp.post("/me/tickets/<ticket_id>/transfer")
+@require_customer
+def transfer_ticket(ticket_id: str):
+    body = request.get_json(silent=True)
+    recipient_email = body.get("recipient_email") if isinstance(body, dict) else None
+    if not isinstance(recipient_email, str):
+        raise tickets.TicketTransferError("recipient_email must be a non-empty email address", 400)
+    recipient_email = recipient_email.strip()
+    parts = recipient_email.split("@")
+    if len(parts) != 2 or not all(parts) or any(char.isspace() for char in recipient_email):
+        raise tickets.TicketTransferError("recipient_email must be a non-empty email address", 400)
+    ticket = tickets.transfer(store(), ticket_id, g.principal.email, recipient_email, now())
+    return ticket_json(ticket)
